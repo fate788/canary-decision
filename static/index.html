@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0e1721">
+  <meta name="description" content="对照稳定与候选版本的监控窗口，回放灰度发布决策。">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
+  <title>灰度发布决策台</title>
+</head>
+<body>
+  <a class="skip" href="#workspace">跳到发布回放</a>
+  <header class="mast">
+    <div class="shell mast-inner">
+      <a class="brand" href="./index.html"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>灰度发布决策台</a>
+      <span class="mast-section">发布工程</span>
+      <div class="mast-actions">
+        <button class="button quiet" id="pick-release" type="button">导入 JSON</button>
+        <button class="button quiet" id="download-workspace" type="button" disabled>导出工作区</button>
+        <input id="import-release" type="file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+  </header>
+  <main class="shell main" id="workspace" tabindex="-1">
+    <section class="intro" aria-labelledby="release-title">
+      <div class="scenario-line">
+        <nav class="scenario-switch" aria-label="选择灰度发布样例">
+          <button type="button" id="case-regression" data-case="regression" aria-pressed="true">指标退化</button>
+          <button type="button" id="case-healthy" data-case="healthy" aria-pressed="false">健康扩量</button>
+          <button type="button" id="case-sparse" data-case="sparse" aria-pressed="false">样本不足</button>
+        </nav>
+        <span class="source-label" id="dataset-source"></span>
+      </div>
+      <div class="release-line">
+        <div class="release-context">
+          <p class="service" id="release-service"></p>
+          <h1 id="release-title">发布决策回放</h1>
+          <div class="version-list">
+            <span class="version control"><i aria-hidden="true"></i>稳定版 <b id="control-version"></b></span>
+            <span class="version candidate"><i aria-hidden="true"></i>候选版 <b id="candidate-version"></b></span>
+          </div>
+        </div>
+        <div class="decision" id="decision" data-decision="hold" aria-live="polite">
+          <div class="decision-marker" aria-hidden="true"><span></span></div>
+          <div class="decision-main"><p>当前窗口建议</p><strong id="decision-label">加载中</strong><span id="decision-context"></span></div>
+          <button id="download-report" class="button report" type="button" disabled>导出决策报告 <span aria-hidden="true">↓</span></button>
+        </div>
+      </div>
+    </section>
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <section class="timeline" aria-labelledby="timeline-title">
+      <div class="timeline-header">
+        <div class="timeline-label"><h2 id="timeline-title">发布回放</h2><p><time id="window-minute"></time><span aria-hidden="true">·</span><span id="window-traffic"></span></p></div>
+        <div class="replay-actions" aria-label="回放控制">
+          <button type="button" title="上一个窗口" aria-label="上一个窗口" class="button compact" id="previous-window">‹</button>
+          <button type="button" class="button compact play" aria-pressed="false" id="play-toggle">回放</button>
+          <button type="button" title="下一个窗口" aria-label="下一个窗口" class="button compact" id="next-window">›</button>
+        </div>
+      </div>
+      <div class="window-track" id="window-track" aria-label="窗口选择"></div>
+      <div class="timeline-footer"><div class="state-legend" aria-label="时间点图例"><span><i class="healthy"></i>健康</span><span><i class="breach"></i>指标越线</span><span><i class="insufficient"></i>样本不足</span></div><p>时间以灰度启动为起点</p></div>
+    </section>
+
+    <div class="analysis">
+      <section class="charts" aria-label="监控对照">
+        <article class="chart-panel" aria-labelledby="error-label">
+          <header><div><h2 id="error-label">5xx 错误率</h2><p>按窗口计算，失败请求 / 总请求</p></div><strong id="error-delta" class="chart-readout"></strong></header>
+          <div class="plot"><canvas id="error-chart" role="img" aria-label="稳定版本与候选版本错误率曲线" aria-describedby="error-summary"></canvas></div>
+          <p class="sr-only" id="error-summary"></p>
+        </article>
+        <article class="chart-panel" aria-labelledby="latency-label">
+          <header><div><h2 id="latency-label">P95 延迟</h2><p>各窗口 P95，单位为毫秒</p></div><strong id="latency-ratio" class="chart-readout"></strong></header>
+          <div class="plot"><canvas id="latency-chart" role="img" aria-label="稳定版本与候选版本 P95 延迟曲线" aria-describedby="latency-summary"></canvas></div>
+          <p class="sr-only" id="latency-summary"></p>
+        </article>
+      </section>
+
+      <section class="evidence" aria-labelledby="evidence-heading">
+        <header class="evidence-header"><h2 id="evidence-heading">决策证据</h2><span class="window-chip" id="window-state"></span></header>
+        <div class="counts">
+          <table class="metric-table"><caption class="sr-only">当前窗口原始指标</caption><thead><tr><th scope="col">指标</th><th scope="col">稳定版</th><th scope="col">候选版</th></tr></thead><tbody id="cohort-metrics"></tbody></table>
+        </div>
+        <ol class="evidence-list" id="evidence-list"></ol>
+        <div class="streaks"><span>连续健康 <strong id="healthy-streak"></strong></span><span>连续越线 <strong id="bad-streak"></strong></span></div>
+
+        <details id="policy-panel" class="policy">
+          <summary>编辑判定规则 <span id="policy-summary"></span></summary>
+          <form id="policy-form" novalidate>
+            <div class="policy-grid">
+              <label>各组最少请求数<input type="number" min="1" max="1000000" step="1" id="min-requests" required></label>
+              <label>错误率差上限（百分点）<input type="number" min="0" max="100" step="0.001" id="max-error-delta" required></label>
+              <label>P95 倍数上限<input type="number" min="1" max="20" step="0.001" id="max-latency-ratio" required></label>
+              <label>扩量所需连续健康窗<input type="number" min="1" max="60" step="1" id="healthy-windows" required></label>
+              <label>回滚所需连续越线窗<input type="number" min="1" max="60" step="1" id="bad-windows" required></label>
+            </div>
+            <p id="policy-error" role="alert" hidden></p>
+            <div class="policy-actions"><button class="button compact" type="button" id="reset-policy">恢复默认</button><button class="button primary" type="submit" id="apply-policy">应用并重算</button></div>
+          </form>
+        </details>
+      </section>
+    </div>
+  </main>
+  <footer class="shell foot">在当前页面回放数据并计算建议。导入和导出均在浏览器本地处理。</footer>
+  <noscript><p class="shell">请启用 JavaScript，才能回放观测数据。</p></noscript>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>
